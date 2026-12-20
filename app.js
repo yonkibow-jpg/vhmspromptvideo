@@ -1507,6 +1507,7 @@ const FEATURES = [
 /* Real runtime check: runs only on click, against the user's actual Claude runtime. */
 const RC_KEY = 'cpe.runtimecheck';
 const APP_VER = '1.7';
+const APP_VERSION_NOTE = rc => (rc && rc.v === APP_VER ? APP_VER : null);
 function RuntimeCheck({ rt }) {
   const [res, setRes] = useState(() => { try { return JSON.parse(localStorage.getItem(RC_KEY) || 'null'); } catch (e) { return null; } });
   const [busy, setBusy] = useState(null);
@@ -1562,6 +1563,16 @@ function Compare({ st }) {
 }
 function Docs({ st, rt }) {
   const [tests, setTests] = useState(null);
+  async function copySummary() {
+    const tt = tests || selfTests(); setTests(tt);
+    let rc = null; try { rc = JSON.parse(localStorage.getItem(RC_KEY) || 'null'); } catch (e) { }
+    const bad = tt.filter(x => !x[1]);
+    const L = ['Cinematic Prompt Engine v' + APP_VER + ' · ' + new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC',
+      'Self-test: ' + tt.filter(x => x[1]).length + '/' + tt.length + ' lulus' + (bad.length ? '. GAGAL: ' + bad.map(x => x[0] + (x[2] ? ' (' + x[2] + ')' : '')).join('; ') : ''),
+      'Runtime: ' + (window.claude ? 'ada' : 'tidak ada') + ', ' + AIN + ' ' + (rt.sample ? 'tersedia' : 'tidak tersedia') + ', gambar ' + (rt.limits && rt.limits.images ? 'maks ' + rt.limits.images.maxCount : 'tidak') + ', simpan ' + rt.storage + ', unduhan ' + (rt.downloads ? 'ada' : 'tidak'),
+      'Uji runtime: ' + (rc ? (APP_VERSION_NOTE(rc) ? '' : '(versi lama) ') + ['json', 'vision', 'db', 'download'].map(k => k + ' ' + (rc[k] ? rc[k].status : 'belum')).join(', ') : 'belum dijalankan')];
+    const ok = await copyText(L.join('\n')); if (!ok) toast('Gagal menyalin. Coba lagi.', 'warn');
+  }
   const env = [
     ['React', React.version], ['Runtime Claude', window.claude ? 'ada' : 'tidak ada'], ['Claude (sample)', rt.sample ? 'tersedia' : rt.checked ? 'tidak tersedia' : 'memeriksa…'],
     ['Kirim gambar', rt.limits && rt.limits.images ? 'ya, maks ' + rt.limits.images.maxCount + '/panggilan' : 'tidak'], ['Backup pra-v1.3', RT.v13backup || 'belum ada data untuk dibackup'], ['Backup pra-v1.2', RT.v12backup || (typeof localStorage !== 'undefined' && (() => { try { return localStorage.getItem('cpe.backup.v1_1') ? 'browser: cpe.backup.v1_1 ada' : 'belum ada data untuk dibackup'; } catch (e) { return 'tidak tersedia'; } })())], ['Penyimpanan', rt.storage + (rt.storageNote ? ' — ' + rt.storageNote : '')],
@@ -1571,13 +1582,14 @@ function Docs({ st, rt }) {
   ];
   return html`<div className="page">
     <div className="pagehead"><div><p className="kicker">Status nyata</p><h1>Cek sistem</h1></div></div>
+    <div className="row gap8 wrap" style=${{ marginBottom: 12 }}><button id="copySummary" className="btn primary" onClick=${copySummary}>Salin ringkasan</button><span className="small mute">Satu ketukan: jalankan self-test dan salin hasil singkat (tanpa daftar panjang).</span></div>
     <div className="grid2">
       <${Section} title="Diagnostik lingkungan"><dl className="kv">${env.map(x => html`<${Fragment} key=${x[0]}><dt>${x[0]}</dt><dd>${x[1]}</dd></${Fragment}>`)}</dl></${Section}>
       <${Section} title="Self-test dalam browser" sub="Menjalankan pengujian logika inti saat ini, di perangkat Anda." right=${html`<button className="btn primary" onClick=${() => setTests(selfTests())}>Jalankan</button>`}>
-        ${tests ? html`<p><b>${tests.filter(x => x[1]).length}/${tests.length}</b> lulus</p><ul className="tests">${tests.map((x, i) => html`<li key=${i} className=${x[1] ? 'ok' : 'bad'}>${x[1] ? 'LULUS' : 'GAGAL'} · ${x[0]}${x[2] && ' — ' + x[2]}</li>`)}</ul>` : html`<p className="mute">Belum dijalankan.</p>`}
+        ${tests ? html`<p><b>${tests.filter(x => x[1]).length}/${tests.length}</b> lulus${tests.some(x => !x[1]) ? '' : ' · tidak ada yang gagal'}</p>${tests.some(x => !x[1]) ? html`<ul className="tests">${tests.filter(x => !x[1]).map((x, i) => html`<li key=${i} className="bad">GAGAL · ${x[0]}${x[2] && ' — ' + x[2]}</li>`)}</ul>` : null}<details><summary className="small">Lihat semua tes</summary><ul className="tests">${tests.map((x, i) => html`<li key=${i} className=${x[1] ? 'ok' : 'bad'}>${x[1] ? 'LULUS' : 'GAGAL'} · ${x[0]}${x[2] && ' — ' + x[2]}</li>`)}</ul></details>` : html`<p className="mute">Belum dijalankan.</p>`}
       </${Section}>
     </div>
-    <${Section} title="Status fitur"><div className="scroll"><table className="stack"><thead><tr><th>Fitur</th><th>Status</th></tr></thead><tbody>${FEATURES.map(f => html`<tr key=${f[0]}><td>${f[0]}</td><td><${Badge} kind=${/^Implemented/.test(f[1]) ? 'ok' : /Partial/.test(f[1]) ? 'warn' : 'bad'}>${f[1]}</${Badge}></td></tr>`)}</tbody></table></div></${Section}>
+    <${Section} title="Status fitur"><details><summary className="small">Lihat daftar (${FEATURES.length} fitur)</summary><div className="scroll"><table className="stack"><thead><tr><th>Fitur</th><th>Status</th></tr></thead><tbody>${FEATURES.map(f => html`<tr key=${f[0]}><td>${f[0]}</td><td><${Badge} kind=${/^Implemented/.test(f[1]) ? 'ok' : /Partial/.test(f[1]) ? 'warn' : 'bad'}>${f[1]}</${Badge}></td></tr>`)}</tbody></table></div></details></${Section}>
     <${Section} title="Uji runtime nyata (v1.1)" sub="Memverifikasi Claude vision, JSON, db, dan unduhan di akun Anda sendiri. Sebelum dijalankan, statusnya NOT VERIFIED."><${RuntimeCheck} rt=${rt} /></${Section}>
     <${Section} title="Perbandingan kapabilitas versi" sub="Pilih hingga 4 versi. Tiap sel membawa label klaim: VERIFIED / PARTIAL / UNVERIFIED / DEPRECATED."><${Compare} st=${st} /></${Section}>
     <${Section} title="Matriks registry model" sub=${'Registry diverifikasi ' + C.REGISTRY_VERIFIED_AT + '. VERIFIED = didukung dokumentasi/penyedia, bukan hasil uji kualitas generasi. UNVERIFIED = sumber tidak menyebutnya; aplikasi tidak memakai sintaksnya. Profil kustom selalu UNVERIFIED.'}>
