@@ -112,7 +112,7 @@ async function initRuntime(dispatch) {
         const v = d.data(); if (!v || !v.data) return;
         let obj; try { obj = JSON.parse(v.data); } catch (e) { return; }
         prev[v.id] = { kind: v.kind, id: v.id, data: v.data };
-        if (v.kind === 'backup') { prev[v.id].keep = true; return; }
+        if (v.kind === 'backup' || v.kind === 'report') { prev[v.id].keep = true; return; }
         if (v.kind === 'project') st.projects.push(obj); else if (v.kind === 'character') st.characters.push(obj); else if (v.kind === 'model') st.customModels.push(obj); else if (v.kind === 'settings') settingsDoc = obj;
       });
       st.projects.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
@@ -1508,46 +1508,54 @@ const FEATURES = [
 const RC_KEY = 'cpe.runtimecheck';
 const APP_VER = '1.7';
 const APP_VERSION_NOTE = rc => (rc && rc.v === APP_VER ? APP_VER : null);
-function RuntimeCheck({ rt }) {
-  const [res, setRes] = useState(() => { try { return JSON.parse(localStorage.getItem(RC_KEY) || 'null'); } catch (e) { return null; } });
-  const [busy, setBusy] = useState(null);
-  const put = (k, status, detail) => setRes(r => { const n = { ...(r || {}), v: APP_VER, at: new Date().toISOString(), [k]: { status, detail, at: new Date().toISOString() } }; try { localStorage.setItem(RC_KEY, JSON.stringify(n)); } catch (e) { } return n; });
-  const env = () => { put('runtime', window.claude && window.claude.use ? 'PASS' : 'UNAVAILABLE', window.claude ? 'window.claude ada' : 'Runtime Claude tidak ada di tampilan ini'); put('storage', rt.storage === 'db' ? 'PASS' : 'FALLBACK', rt.storage + ' — ' + rt.storageNote); };
-  const json = async () => {
-    if (!RT.sample) { put('json', 'UNAVAILABLE', 'Kapabilitas sample tidak tersedia/ditolak.'); return; }
-    setBusy('json'); try { const r = await RT.sample.json('Reply with ONLY this JSON object and nothing else: {"ok": true, "n": 7}', { modelTier: 'quick', cache: false }); put('json', r && r.ok === true && r.n === 7 ? 'PASS' : 'FAIL', JSON.stringify(r).slice(0, 200)); } catch (e) { put('json', 'FAIL', errCopy(e)); } setBusy(null);
-  };
-  const vision = async () => {
-    if (!RT.sample) { put('vision', 'UNAVAILABLE', 'Kapabilitas sample tidak tersedia/ditolak.'); return; }
-    setBusy('vision');
-    try {
-      const cv = document.createElement('canvas'); cv.width = 128; cv.height = 72; const g = cv.getContext('2d'); g.fillStyle = '#d01818'; g.fillRect(0, 0, 64, 72); g.fillStyle = '#1830d0'; g.fillRect(64, 0, 64, 72);
-      const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.9));
-      const r = await RT.sample.json('One image is attached. Reply with ONLY JSON: {"left": "<dominant color of the left half: red|green|blue|other>", "right": "<dominant color of the right half: red|green|blue|other>"}', { images: [blob], modelTier: 'quick', cache: false });
-      put('vision', r && r.left === 'red' && r.right === 'blue' ? 'PASS' : 'FAIL', JSON.stringify(r).slice(0, 200));
-    } catch (e) { put('vision', 'FAIL', errCopy(e)); }
-    setBusy(null);
-  };
-  const db = async () => {
-    if (!RT.db || !RT.uid) { put('db', 'UNAVAILABLE', 'Penyimpanan akun tidak aktif: ' + rt.storageNote); return; }
-    setBusy('db'); const path = 'data/users/' + RT.uid + '/diag_runtime', token = Math.random().toString(36).slice(2);
-    try {
+/* Shared by the single "Tes semua" button and the per-row buttons. Each returns {status, detail}; never throws. */
+async function rcRun(kind, rt, st) {
+  try {
+    if (kind === 'env') return { status: window.claude && window.claude.use ? 'PASS' : 'UNAVAILABLE', detail: window.claude ? 'window.claude ada' : 'Runtime tidak ada di tampilan ini' };
+    if (kind === 'storage') return { status: rt.storage === 'db' ? 'PASS' : 'FALLBACK', detail: rt.storage + ' — ' + rt.storageNote };
+    if (kind === 'db') {
+      if (!RT.db || !RT.uid) return { status: 'UNAVAILABLE', detail: 'Penyimpanan akun tidak aktif: ' + rt.storageNote };
+      const path = 'data/users/' + RT.uid + '/diag_runtime', token = Math.random().toString(36).slice(2);
       await RT.db.doc(path).set({ kind: 'diag', id: 'diag_runtime', data: JSON.stringify({ token }), updatedAt: Date.now() });
       const snap = await RT.db.collection('data/users/' + RT.uid).get();
       const found = snap.docs.map(d => d.data()).find(v => v && v.id === 'diag_runtime');
       await RT.db.doc(path).delete();
-      put('db', found && JSON.parse(found.data).token === token ? 'PASS' : 'FAIL', found ? 'tulis → baca → hapus' : 'dokumen uji tidak terbaca kembali');
-    } catch (e) { put('db', 'FAIL', (e && e.message) || String(e)); }
-    setBusy(null);
-  };
-  const dl = async () => {
-    if (!RT.downloads) { put('download', 'UNAVAILABLE', 'Kapabilitas downloads tidak tersedia — ekspor memakai modal salin.'); return; }
-    setBusy('dl'); try { await RT.downloads.save({ filename: 'cpe-runtime-check.txt', data: 'Cinematic Prompt Engine runtime check ' + new Date().toISOString() }); put('download', 'PASS', 'File uji disiapkan.'); } catch (e) { put('download', e && e.code === 'cancelled' ? 'CANCELLED' : 'FAIL', errCopy(e)); } setBusy(null);
-  };
-  const rows = [['runtime', 'Runtime Claude ada'], ['storage', 'Penyimpanan aktif'], ['json', 'Claude: balasan JSON valid'], ['vision', 'Claude vision: gambar terkirim & terbaca'], ['db', 'Penyimpanan akun: tulis/baca/hapus'], ['download', 'Unduhan file']];
+      return { status: found && JSON.parse(found.data).token === token ? 'PASS' : 'FAIL', detail: found ? 'tulis → baca → hapus' : 'dokumen uji tidak terbaca kembali' };
+    }
+    if (kind === 'download') {
+      if (!RT.downloads) return { status: 'UNAVAILABLE', detail: 'Kapabilitas downloads tidak tersedia — ekspor memakai modal salin.' };
+      await RT.downloads.save({ filename: 'cpe-runtime-check.txt', data: 'Cinematic Prompt Engine runtime check ' + new Date().toISOString() });
+      return { status: 'PASS', detail: 'File uji disiapkan.' };
+    }
+    if (!RT.sample) return { status: 'UNAVAILABLE', detail: 'Kapabilitas sample tidak tersedia/ditolak.' };
+    if (kind === 'json') { const r = await RT.sample.json('Reply with ONLY this JSON object and nothing else: {"ok": true, "n": 7}', { modelTier: 'quick', cache: false }); return { status: r && r.ok === true && r.n === 7 ? 'PASS' : 'FAIL', detail: JSON.stringify(r).slice(0, 200) }; }
+    if (kind === 'vision') {
+      const cv = document.createElement('canvas'); cv.width = 128; cv.height = 72; const g = cv.getContext('2d'); g.fillStyle = '#d01818'; g.fillRect(0, 0, 64, 72); g.fillStyle = '#1830d0'; g.fillRect(64, 0, 64, 72);
+      const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.9));
+      const r = await RT.sample.json('One image is attached. Reply with ONLY JSON: {"left": "<dominant color of the left half: red|green|blue|other>", "right": "<dominant color of the right half: red|green|blue|other>"}', { images: [blob], modelTier: 'quick', cache: false });
+      return { status: r && r.left === 'red' && r.right === 'blue' ? 'PASS' : 'FAIL', detail: JSON.stringify(r).slice(0, 200) };
+    }
+    if (kind === 'story') {
+      const prompt = C.buildStoryPrompt({ idea: 'Seekor kucing mencuri ikan dari dapur lalu kabur lewat jendela', duration: 8, dialogLang: 'none', style: 'komedi', aspect: '9:16' });
+      const r = await RT.sample.json(prompt, { modelTier: st && st.settings ? st.settings.modelTier : 'default', cache: false });
+      const { analysis } = C.normalizeAnalysis(r, {}); if (!analysis || !analysis.shots.length) return { status: 'FAIL', detail: 'tidak ada adegan di balasan' };
+      C.fitStoryTimes(analysis, 8);
+      const out = C.buildModelOutput(C.getModel('seedance-2.0'), analysis, { modes: ['A'], intent: 'recreate', promptLang: 'en' });
+      return { status: out.validation && out.validation.ok === false ? 'FAIL' : 'PASS', detail: analysis.shots.length + ' adegan, ' + analysis.characters.length + ' tokoh, prompt ' + (JSON.stringify(out.modes).length) + ' karakter' };
+    }
+    return { status: 'FAIL', detail: 'uji tidak dikenal' };
+  } catch (e) { return { status: e && e.code === 'cancelled' ? 'CANCELLED' : 'FAIL', detail: (kind === 'db' ? (e && e.message) || String(e) : errCopy(e)) }; }
+}
+function RuntimeCheck({ rt, st, res, setRes }) {
+  const [busy, setBusy] = useState(null);
+  const put = (k, status, detail) => setRes(r => { const n = { ...(r || {}), v: APP_VER, at: new Date().toISOString(), [k]: { status, detail, at: new Date().toISOString() } }; try { localStorage.setItem(RC_KEY, JSON.stringify(n)); } catch (e) { } return n; });
+  const env = async () => { const a = await rcRun('env', rt, st), b = await rcRun('storage', rt, st); put('runtime', a.status, a.detail); put('storage', b.status, b.detail); };
+  const one = k => async () => { setBusy(k); const r = await rcRun(k, rt, st); put(k, r.status, r.detail); setBusy(null); };
+  const json = one('json'), vision = one('vision'), db = one('db'), dl = one('download'), story = one('story');
+  const rows = [['runtime', 'Runtime Claude ada'], ['storage', 'Penyimpanan aktif'], ['json', 'Claude: balasan JSON valid'], ['vision', 'Claude vision: gambar terkirim & terbaca'], ['db', 'Penyimpanan akun: tulis/baca/hapus'], ['story', 'Cerita dari teks (uji kecil, 1 panggilan AI)'], ['download', 'Unduhan file']];
   return html`<div className="stack8">
     <p className="small mute">Uji ini memakai runtime nyata di akun Anda (bukan mock). Uji Claude memakai sedikit kuota. Persistensi setelah reload: muat ulang halaman, lalu lihat status penyimpanan di sini dan apakah proyek tetap ada.</p>
-    <div className="row gap8 wrap"><button className="btn sm" onClick=${env}>Cek lingkungan</button><button className="btn sm" disabled=${!!busy} onClick=${json}>${busy === 'json' ? 'Menguji…' : 'Uji JSON Claude'}</button><button className="btn sm" disabled=${!!busy} onClick=${vision}>${busy === 'vision' ? 'Menguji…' : 'Uji vision'}</button><button className="btn sm" disabled=${!!busy} onClick=${db}>${busy === 'db' ? 'Menguji…' : 'Uji db'}</button><button className="btn sm" disabled=${!!busy} onClick=${dl}>Uji unduhan</button></div>
+    <div className="row gap8 wrap"><button className="btn sm" onClick=${env}>Cek lingkungan</button><button className="btn sm" disabled=${!!busy} onClick=${json}>${busy === 'json' ? 'Menguji…' : 'Uji JSON Claude'}</button><button className="btn sm" disabled=${!!busy} onClick=${vision}>${busy === 'vision' ? 'Menguji…' : 'Uji vision'}</button><button className="btn sm" disabled=${!!busy} onClick=${db}>${busy === 'db' ? 'Menguji…' : 'Uji db'}</button><button className="btn sm" disabled=${!!busy} onClick=${story}>${busy === 'story' ? 'Menguji…' : 'Uji cerita'}</button><button className="btn sm" disabled=${!!busy} onClick=${dl}>Uji unduhan</button></div>
     ${res && res.v !== APP_VER ? html`<p className="hint note">Hasil di bawah dari versi lama${res.at ? ' (' + String(res.at).slice(0, 10) + ')' : ''}. Jalankan ulang tiap uji supaya sesuai versi sekarang.</p>` : null}
     <div className="scroll"><table className="stack"><thead><tr><th>Pemeriksaan</th><th>Status</th><th>Detail</th></tr></thead><tbody>${rows.map(r => { const v = res && res[r[0]]; return html`<tr key=${r[0]}><td>${r[1]}</td><td>${v ? html`<${Badge} kind=${v.status === 'PASS' ? 'ok' : v.status === 'FAIL' ? 'bad' : 'warn'}>${v.status}</${Badge}>` : html`<${Badge}>NOT VERIFIED</${Badge}>`}</td><td className="small mute" style=${{ overflowWrap: 'anywhere' }}>${v ? v.detail + ' · ' + new Date(v.at).toLocaleString('id-ID') : 'belum dijalankan'}</td></tr>`; })}</tbody></table></div>
     ${res ? html`<${Copy} text=${JSON.stringify(res, null, 2)} label="Salin laporan uji runtime" />` : null}
@@ -1563,15 +1571,28 @@ function Compare({ st }) {
 }
 function Docs({ st, rt }) {
   const [tests, setTests] = useState(null);
-  async function copySummary() {
-    const tt = tests || selfTests(); setTests(tt);
-    let rc = null; try { rc = JSON.parse(localStorage.getItem(RC_KEY) || 'null'); } catch (e) { }
-    const bad = tt.filter(x => !x[1]);
-    const L = ['Cinematic Prompt Engine v' + APP_VER + ' · ' + new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC',
+  const [rcRes, setRcRes] = useState(() => { try { return JSON.parse(localStorage.getItem(RC_KEY) || 'null'); } catch (e) { return null; } });
+  const [allBusy, setAllBusy] = useState(null); const [summary, setSummary] = useState(null);
+  /* One tap: self-test + every runtime check (except the download, which needs your own OK) + a small real story test.
+     Saves a full report in your account (doc diag_report) and copies a 4-line summary. */
+  async function runAll() {
+    const tt = selfTests(); setTests(tt);
+    const res = { v: APP_VER, at: new Date().toISOString() };
+    const steps = [['runtime', 'env'], ['storage', 'storage'], ['json', 'json'], ['vision', 'vision'], ['db', 'db'], ['story', 'story']];
+    for (const [k, kind] of steps) { setAllBusy('Menguji ' + k + '…'); const r = await rcRun(kind, rt, st); res[k] = { ...r, at: new Date().toISOString() }; }
+    let old = null; try { old = JSON.parse(localStorage.getItem(RC_KEY) || 'null'); } catch (e) { }
+    if (old && old.download) res.download = old.download;
+    try { localStorage.setItem(RC_KEY, JSON.stringify(res)); } catch (e) { } setRcRes(res);
+    const bad = tt.filter(x => !x[1]), rcBad = steps.map(x => x[0]).filter(k => res[k].status === 'FAIL');
+    const lines = ['Cinematic Prompt Engine v' + APP_VER + ' · ' + new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC',
       'Self-test: ' + tt.filter(x => x[1]).length + '/' + tt.length + ' lulus' + (bad.length ? '. GAGAL: ' + bad.map(x => x[0] + (x[2] ? ' (' + x[2] + ')' : '')).join('; ') : ''),
       'Runtime: ' + (window.claude ? 'ada' : 'tidak ada') + ', ' + AIN + ' ' + (rt.sample ? 'tersedia' : 'tidak tersedia') + ', gambar ' + (rt.limits && rt.limits.images ? 'maks ' + rt.limits.images.maxCount : 'tidak') + ', simpan ' + rt.storage + ', unduhan ' + (rt.downloads ? 'ada' : 'tidak'),
-      'Uji runtime: ' + (rc ? (APP_VERSION_NOTE(rc) ? '' : '(versi lama) ') + ['json', 'vision', 'db', 'download'].map(k => k + ' ' + (rc[k] ? rc[k].status : 'belum')).join(', ') : 'belum dijalankan')];
-    const ok = await copyText(L.join('\n')); if (!ok) toast('Gagal menyalin. Coba lagi.', 'warn');
+      'Uji langsung: ' + steps.slice(2).map(x => x[0] + ' ' + res[x[0]].status).join(', ') + (rcBad.length ? '. GAGAL: ' + rcBad.map(k => k + ' (' + String(res[k].detail).slice(0, 120) + ')').join('; ') : '')];
+    let saved = false;
+    if (RT.db && RT.uid) { try { await RT.db.doc('data/users/' + RT.uid + '/diag_report').set({ kind: 'report', id: 'diag_report', data: JSON.stringify({ app: 'cinematic-prompt-engine', v: APP_VER, at: res.at, selfTest: tt.map(x => ({ n: x[0], ok: !!x[1], d: x[2] || null })), runtime: res, env: { storage: rt.storage, note: rt.storageNote, sample: !!rt.sample, maxImages: rt.limits && rt.limits.images ? rt.limits.images.maxCount : null } }), updatedAt: Date.now() }); saved = true; } catch (e) { } }
+    const txt = lines.join('\n'); setSummary({ text: txt, saved, ok: !bad.length && !rcBad.length });
+    const okc = await copyText(txt); if (!okc) toast('Ringkasan nggak bisa disalin otomatis. Salin manual dari kotak di bawah tombol.', 'warn');
+    setAllBusy(null);
   }
   const env = [
     ['React', React.version], ['Runtime Claude', window.claude ? 'ada' : 'tidak ada'], ['Claude (sample)', rt.sample ? 'tersedia' : rt.checked ? 'tidak tersedia' : 'memeriksa…'],
@@ -1582,7 +1603,8 @@ function Docs({ st, rt }) {
   ];
   return html`<div className="page">
     <div className="pagehead"><div><p className="kicker">Status nyata</p><h1>Cek sistem</h1></div></div>
-    <div className="row gap8 wrap" style=${{ marginBottom: 12 }}><button id="copySummary" className="btn primary" onClick=${copySummary}>Salin ringkasan</button><span className="small mute">Satu ketukan: jalankan self-test dan salin hasil singkat (tanpa daftar panjang).</span></div>
+    <div className="row gap8 wrap" style=${{ marginBottom: 12 }}><button id="runAll" className="btn primary" disabled=${!!allBusy} onClick=${runAll}>${allBusy || 'Tes semua'}</button><span className="small mute">Satu ketukan: self-test + uji langsung. Hasil lengkap otomatis tersimpan di akunmu, ringkasannya tersalin.</span></div>
+    ${summary ? html`<div className=${'alert ' + (summary.ok ? 'ok' : 'bad')}><pre className="small" style=${{ whiteSpace: 'pre-wrap', margin: 0 }}>${summary.text}</pre><p className="small mute">${summary.saved ? 'Laporan lengkap tersimpan di akunmu (diag_report).' : 'Laporan lengkap tidak tersimpan (penyimpanan akun tidak aktif).'}</p></div>` : null}
     <div className="grid2">
       <${Section} title="Diagnostik lingkungan"><dl className="kv">${env.map(x => html`<${Fragment} key=${x[0]}><dt>${x[0]}</dt><dd>${x[1]}</dd></${Fragment}>`)}</dl></${Section}>
       <${Section} title="Self-test dalam browser" sub="Menjalankan pengujian logika inti saat ini, di perangkat Anda." right=${html`<button className="btn primary" onClick=${() => setTests(selfTests())}>Jalankan</button>`}>
@@ -1590,7 +1612,7 @@ function Docs({ st, rt }) {
       </${Section}>
     </div>
     <${Section} title="Status fitur"><details><summary className="small">Lihat daftar (${FEATURES.length} fitur)</summary><div className="scroll"><table className="stack"><thead><tr><th>Fitur</th><th>Status</th></tr></thead><tbody>${FEATURES.map(f => html`<tr key=${f[0]}><td>${f[0]}</td><td><${Badge} kind=${/^Implemented/.test(f[1]) ? 'ok' : /Partial/.test(f[1]) ? 'warn' : 'bad'}>${f[1]}</${Badge}></td></tr>`)}</tbody></table></div></details></${Section}>
-    <${Section} title="Uji runtime nyata (v1.1)" sub="Memverifikasi Claude vision, JSON, db, dan unduhan di akun Anda sendiri. Sebelum dijalankan, statusnya NOT VERIFIED."><${RuntimeCheck} rt=${rt} /></${Section}>
+    <${Section} title="Uji runtime nyata (v1.1)" sub="Memverifikasi Claude vision, JSON, db, dan unduhan di akun Anda sendiri. Sebelum dijalankan, statusnya NOT VERIFIED."><${RuntimeCheck} rt=${rt} st=${st} res=${rcRes} setRes=${setRcRes} /></${Section}>
     <${Section} title="Perbandingan kapabilitas versi" sub="Pilih hingga 4 versi. Tiap sel membawa label klaim: VERIFIED / PARTIAL / UNVERIFIED / DEPRECATED."><${Compare} st=${st} /></${Section}>
     <${Section} title="Matriks registry model" sub=${'Registry diverifikasi ' + C.REGISTRY_VERIFIED_AT + '. VERIFIED = didukung dokumentasi/penyedia, bukan hasil uji kualitas generasi. UNVERIFIED = sumber tidak menyebutnya; aplikasi tidak memakai sintaksnya. Profil kustom selalu UNVERIFIED.'}>
       <div className="scroll"><table><thead><tr><th>Model / versi</th><th>Durasi</th><th>Aspek</th><th>Prompt maks</th><th>Negatif</th><th>Audio</th><th>Referensi karakter</th><th>Penyedia</th><th>Sumber</th></tr></thead><tbody>
