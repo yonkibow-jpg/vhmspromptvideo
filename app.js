@@ -1506,7 +1506,7 @@ const FEATURES = [
 ];
 /* Real runtime check: runs only on click, against the user's actual Claude runtime. */
 const RC_KEY = 'cpe.runtimecheck';
-const APP_VER = '1.7';
+const APP_VER = '1.8';
 const APP_VERSION_NOTE = rc => (rc && rc.v === APP_VER ? APP_VER : null);
 /* Shared by the single "Tes semua" button and the per-row buttons. Each returns {status, detail}; never throws. */
 async function rcRun(kind, rt, st) {
@@ -1546,21 +1546,6 @@ async function rcRun(kind, rt, st) {
     return { status: 'FAIL', detail: 'uji tidak dikenal' };
   } catch (e) { return { status: e && e.code === 'cancelled' ? 'CANCELLED' : 'FAIL', detail: (kind === 'db' ? (e && e.message) || String(e) : errCopy(e)) }; }
 }
-function RuntimeCheck({ rt, st, res, setRes }) {
-  const [busy, setBusy] = useState(null);
-  const put = (k, status, detail) => setRes(r => { const n = { ...(r || {}), v: APP_VER, at: new Date().toISOString(), [k]: { status, detail, at: new Date().toISOString() } }; try { localStorage.setItem(RC_KEY, JSON.stringify(n)); } catch (e) { } return n; });
-  const env = async () => { const a = await rcRun('env', rt, st), b = await rcRun('storage', rt, st); put('runtime', a.status, a.detail); put('storage', b.status, b.detail); };
-  const one = k => async () => { setBusy(k); const r = await rcRun(k, rt, st); put(k, r.status, r.detail); setBusy(null); };
-  const json = one('json'), vision = one('vision'), db = one('db'), dl = one('download'), story = one('story');
-  const rows = [['runtime', 'Runtime Claude ada'], ['storage', 'Penyimpanan aktif'], ['json', 'Claude: balasan JSON valid'], ['vision', 'Claude vision: gambar terkirim & terbaca'], ['db', 'Penyimpanan akun: tulis/baca/hapus'], ['story', 'Cerita dari teks (uji kecil, 1 panggilan AI)'], ['download', 'Unduhan file']];
-  return html`<div className="stack8">
-    <p className="small mute">Uji ini memakai runtime nyata di akun Anda (bukan mock). Uji Claude memakai sedikit kuota. Persistensi setelah reload: muat ulang halaman, lalu lihat status penyimpanan di sini dan apakah proyek tetap ada.</p>
-    <div className="row gap8 wrap"><button className="btn sm" onClick=${env}>Cek lingkungan</button><button className="btn sm" disabled=${!!busy} onClick=${json}>${busy === 'json' ? 'Menguji…' : 'Uji JSON Claude'}</button><button className="btn sm" disabled=${!!busy} onClick=${vision}>${busy === 'vision' ? 'Menguji…' : 'Uji vision'}</button><button className="btn sm" disabled=${!!busy} onClick=${db}>${busy === 'db' ? 'Menguji…' : 'Uji db'}</button><button className="btn sm" disabled=${!!busy} onClick=${story}>${busy === 'story' ? 'Menguji…' : 'Uji cerita'}</button><button className="btn sm" disabled=${!!busy} onClick=${dl}>Uji unduhan</button></div>
-    ${res && res.v !== APP_VER ? html`<p className="hint note">Hasil di bawah dari versi lama${res.at ? ' (' + String(res.at).slice(0, 10) + ')' : ''}. Jalankan ulang tiap uji supaya sesuai versi sekarang.</p>` : null}
-    <div className="scroll"><table className="stack"><thead><tr><th>Pemeriksaan</th><th>Status</th><th>Detail</th></tr></thead><tbody>${rows.map(r => { const v = res && res[r[0]]; return html`<tr key=${r[0]}><td>${r[1]}</td><td>${v ? html`<${Badge} kind=${v.status === 'PASS' ? 'ok' : v.status === 'FAIL' ? 'bad' : 'warn'}>${v.status}</${Badge}>` : html`<${Badge}>NOT VERIFIED</${Badge}>`}</td><td className="small mute" style=${{ overflowWrap: 'anywhere' }}>${v ? v.detail + ' · ' + new Date(v.at).toLocaleString('id-ID') : 'belum dijalankan'}</td></tr>`; })}</tbody></table></div>
-    ${res ? html`<${Copy} text=${JSON.stringify(res, null, 2)} label="Salin laporan uji runtime" />` : null}
-  </div>`;
-}
 function Compare({ st }) {
   const [ids, setIds] = useState(['kling-3.0', 'kling-4.5', 'seedance-2.0']);
   const c = C.compareModels(ids, st.customModels);
@@ -1569,31 +1554,18 @@ function Compare({ st }) {
     ${c.rows.map(r => html`<tr key=${r.key}><td><b>${r.label}</b></td>${r.cells.map((x, i) => html`<td key=${i} className="small">${String(x.value)}${x.claim && r.key !== 'status' ? html` <${StatusBadge} s=${x.claim} />` : r.key === 'status' ? html` <${StatusBadge} s=${x.claim} />` : null}${x.note ? html`<br /><span className="mute">${x.note}</span>` : null}</td>`)}</tr>`)}
     </tbody></table></div>` : html`<p className="mute">Pilih 1–4 versi.</p>`}</div>`;
 }
+const RC_STEPS = [['runtime', 'env', 'Runtime'], ['storage', 'storage', 'Penyimpanan'], ['json', 'json', 'Balasan JSON'], ['vision', 'vision', 'Baca gambar'], ['db', 'db', 'Simpan data akun'], ['story', 'story', 'Cerita dari teks (1 panggilan AI)']];
+function loadRep() { try { return JSON.parse(localStorage.getItem(RC_KEY) || 'null'); } catch (e) { return null; } }
+function repText(r, rt) {
+  const st0 = r.selfTest || { pass: 0, total: 0, failed: [] }, bad = RC_STEPS.filter(x => r.steps && r.steps[x[0]] && r.steps[x[0]].status === 'FAIL');
+  return ['Cinematic Prompt Engine v' + (r.v || '?') + ' · ' + String(r.at || '').slice(0, 16).replace('T', ' ') + ' UTC',
+    'Self-test: ' + st0.pass + '/' + st0.total + ' lulus' + (st0.failed.length ? '. GAGAL: ' + st0.failed.map(x => x.n + (x.d ? ' (' + x.d + ')' : '')).join('; ') : ''),
+    'Runtime: ' + (window.claude ? 'ada' : 'tidak ada') + ', ' + AIN + ' ' + (rt.sample ? 'tersedia' : 'tidak tersedia') + ', gambar ' + (rt.limits && rt.limits.images ? 'maks ' + rt.limits.images.maxCount : 'tidak') + ', simpan ' + rt.storage + ', unduhan ' + (rt.downloads ? 'ada' : 'tidak'),
+    'Uji langsung: ' + RC_STEPS.slice(2).map(x => x[0] + ' ' + ((r.steps && r.steps[x[0]] || {}).status || 'belum')).join(', ') + (r.steps && r.steps.download ? ', unduhan ' + r.steps.download.status : '') + (bad.length ? '. GAGAL: ' + bad.map(x => x[0] + ' (' + String(r.steps[x[0]].detail).slice(0, 120) + ')').join('; ') : '')].join('\n');
+}
+/* Cek sistem v1.8: ONE button runs everything and saves a full report in the account (doc diag_report) that the assistant can read directly. */
 function Docs({ st, rt }) {
-  const [tests, setTests] = useState(null);
-  const [rcRes, setRcRes] = useState(() => { try { return JSON.parse(localStorage.getItem(RC_KEY) || 'null'); } catch (e) { return null; } });
-  const [allBusy, setAllBusy] = useState(null); const [summary, setSummary] = useState(null);
-  /* One tap: self-test + every runtime check (except the download, which needs your own OK) + a small real story test.
-     Saves a full report in your account (doc diag_report) and copies a 4-line summary. */
-  async function runAll() {
-    const tt = selfTests(); setTests(tt);
-    const res = { v: APP_VER, at: new Date().toISOString() };
-    const steps = [['runtime', 'env'], ['storage', 'storage'], ['json', 'json'], ['vision', 'vision'], ['db', 'db'], ['story', 'story']];
-    for (const [k, kind] of steps) { setAllBusy('Menguji ' + k + '…'); const r = await rcRun(kind, rt, st); res[k] = { ...r, at: new Date().toISOString() }; }
-    let old = null; try { old = JSON.parse(localStorage.getItem(RC_KEY) || 'null'); } catch (e) { }
-    if (old && old.download) res.download = old.download;
-    try { localStorage.setItem(RC_KEY, JSON.stringify(res)); } catch (e) { } setRcRes(res);
-    const bad = tt.filter(x => !x[1]), rcBad = steps.map(x => x[0]).filter(k => res[k].status === 'FAIL');
-    const lines = ['Cinematic Prompt Engine v' + APP_VER + ' · ' + new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC',
-      'Self-test: ' + tt.filter(x => x[1]).length + '/' + tt.length + ' lulus' + (bad.length ? '. GAGAL: ' + bad.map(x => x[0] + (x[2] ? ' (' + x[2] + ')' : '')).join('; ') : ''),
-      'Runtime: ' + (window.claude ? 'ada' : 'tidak ada') + ', ' + AIN + ' ' + (rt.sample ? 'tersedia' : 'tidak tersedia') + ', gambar ' + (rt.limits && rt.limits.images ? 'maks ' + rt.limits.images.maxCount : 'tidak') + ', simpan ' + rt.storage + ', unduhan ' + (rt.downloads ? 'ada' : 'tidak'),
-      'Uji langsung: ' + steps.slice(2).map(x => x[0] + ' ' + res[x[0]].status).join(', ') + (rcBad.length ? '. GAGAL: ' + rcBad.map(k => k + ' (' + String(res[k].detail).slice(0, 120) + ')').join('; ') : '')];
-    let saved = false;
-    if (RT.db && RT.uid) { try { await RT.db.doc('data/users/' + RT.uid + '/diag_report').set({ kind: 'report', id: 'diag_report', data: JSON.stringify({ app: 'cinematic-prompt-engine', v: APP_VER, at: res.at, selfTest: tt.map(x => ({ n: x[0], ok: !!x[1], d: x[2] || null })), runtime: res, env: { storage: rt.storage, note: rt.storageNote, sample: !!rt.sample, maxImages: rt.limits && rt.limits.images ? rt.limits.images.maxCount : null } }), updatedAt: Date.now() }); saved = true; } catch (e) { } }
-    const txt = lines.join('\n'); setSummary({ text: txt, saved, ok: !bad.length && !rcBad.length });
-    const okc = await copyText(txt); if (!okc) toast('Ringkasan nggak bisa disalin otomatis. Salin manual dari kotak di bawah tombol.', 'warn');
-    setAllBusy(null);
-  }
+  const [rep, setRep] = useState(loadRep); const [busy, setBusy] = useState(null); const [tests, setTests] = useState(null); const [saved, setSaved] = useState(null);
   const env = [
     ['React', React.version], ['Runtime Claude', window.claude ? 'ada' : 'tidak ada'], ['Claude (sample)', rt.sample ? 'tersedia' : rt.checked ? 'tidak tersedia' : 'memeriksa…'],
     ['Kirim gambar', rt.limits && rt.limits.images ? 'ya, maks ' + rt.limits.images.maxCount + '/panggilan' : 'tidak'], ['Backup pra-v1.3', RT.v13backup || 'belum ada data untuk dibackup'], ['Backup pra-v1.2', RT.v12backup || (typeof localStorage !== 'undefined' && (() => { try { return localStorage.getItem('cpe.backup.v1_1') ? 'browser: cpe.backup.v1_1 ada' : 'belum ada data untuk dibackup'; } catch (e) { return 'tidak tersedia'; } })())], ['Penyimpanan', rt.storage + (rt.storageNote ? ' — ' + rt.storageNote : '')],
@@ -1601,19 +1573,42 @@ function Docs({ st, rt }) {
     ['WebM VP9', document.createElement('video').canPlayType('video/webm; codecs="vp9"') || 'tidak'], ['HEVC', document.createElement('video').canPlayType('video/mp4; codecs="hvc1"') || 'tidak'],
     ['Web Audio offline', (window.OfflineAudioContext || window.webkitOfflineAudioContext) ? 'ya' : 'tidak'], ['localStorage', (() => { try { localStorage.setItem('_t', '1'); localStorage.removeItem('_t'); return 'ya'; } catch (e) { return 'diblokir'; } })()]
   ];
+  const persist = r => { try { localStorage.setItem(RC_KEY, JSON.stringify(r)); } catch (e) { } setRep(r); };
+  async function runAll() {
+    const tt = selfTests(); setTests(tt);
+    const r = { v: APP_VER, at: new Date().toISOString(), selfTest: { pass: tt.filter(x => x[1]).length, total: tt.length, failed: tt.filter(x => !x[1]).map(x => ({ n: x[0], d: x[2] || null })) }, steps: {} };
+    for (const [k, kind, label] of RC_STEPS) { setBusy('Menguji: ' + label + '…'); r.steps[k] = { ...(await rcRun(kind, rt, st)), at: new Date().toISOString() }; }
+    if (rep && rep.steps && rep.steps.download) r.steps.download = rep.steps.download;
+    persist(r);
+    let ok = false;
+    if (RT.db && RT.uid) { try { await RT.db.doc('data/users/' + RT.uid + '/diag_report').set({ kind: 'report', id: 'diag_report', data: JSON.stringify({ app: 'cinematic-prompt-engine', ...r, selfTestAll: tt.map(x => ({ n: x[0], ok: !!x[1], d: x[2] || null })), env: { storage: rt.storage, note: rt.storageNote, sample: !!rt.sample, maxImages: rt.limits && rt.limits.images ? rt.limits.images.maxCount : null } }), updatedAt: Date.now() }); ok = true; } catch (e) { } }
+    setSaved(ok); setBusy(null);
+    if (!(await copyText(repText(r, rt)))) toast('Ringkasan nggak bisa disalin otomatis. Pakai tombol Salin di bawah.', 'warn');
+  }
+  async function testDl() { setBusy('Uji unduhan…'); const x = await rcRun('download', rt, st); persist({ ...(rep || { v: APP_VER, at: new Date().toISOString(), selfTest: { pass: 0, total: 0, failed: [] } }), steps: { ...((rep && rep.steps) || {}), download: { ...x, at: new Date().toISOString() } } }); setBusy(null); }
+  const old = rep && rep.v !== APP_VER;
+  const allSteps = rep ? RC_STEPS.concat([['download', 'download', 'Unduhan file']]).filter(x => rep.steps && rep.steps[x[0]]) : [];
+  const anyBad = rep && ((rep.selfTest && rep.selfTest.failed.length) || allSteps.some(x => rep.steps[x[0]].status === 'FAIL'));
   return html`<div className="page">
     <div className="pagehead"><div><p className="kicker">Status nyata</p><h1>Cek sistem</h1></div></div>
-    <div className="row gap8 wrap" style=${{ marginBottom: 12 }}><button id="runAll" className="btn primary" disabled=${!!allBusy} onClick=${runAll}>${allBusy || 'Tes semua'}</button><span className="small mute">Satu ketukan: self-test + uji langsung. Hasil lengkap otomatis tersimpan di akunmu, ringkasannya tersalin.</span></div>
-    ${summary ? html`<div className=${'alert ' + (summary.ok ? 'ok' : 'bad')}><pre className="small" style=${{ whiteSpace: 'pre-wrap', margin: 0 }}>${summary.text}</pre><p className="small mute">${summary.saved ? 'Laporan lengkap tersimpan di akunmu (diag_report).' : 'Laporan lengkap tidak tersimpan (penyimpanan akun tidak aktif).'}</p></div>` : null}
-    <div className="grid2">
-      <${Section} title="Diagnostik lingkungan"><dl className="kv">${env.map(x => html`<${Fragment} key=${x[0]}><dt>${x[0]}</dt><dd>${x[1]}</dd></${Fragment}>`)}</dl></${Section}>
-      <${Section} title="Self-test dalam browser" sub="Menjalankan pengujian logika inti saat ini, di perangkat Anda." right=${html`<button className="btn primary" onClick=${() => setTests(selfTests())}>Jalankan</button>`}>
-        ${tests ? html`<p><b>${tests.filter(x => x[1]).length}/${tests.length}</b> lulus${tests.some(x => !x[1]) ? '' : ' · tidak ada yang gagal'}</p>${tests.some(x => !x[1]) ? html`<ul className="tests">${tests.filter(x => !x[1]).map((x, i) => html`<li key=${i} className="bad">GAGAL · ${x[0]}${x[2] && ' — ' + x[2]}</li>`)}</ul>` : null}<details><summary className="small">Lihat semua tes</summary><ul className="tests">${tests.map((x, i) => html`<li key=${i} className=${x[1] ? 'ok' : 'bad'}>${x[1] ? 'LULUS' : 'GAGAL'} · ${x[0]}${x[2] && ' — ' + x[2]}</li>`)}</ul></details>` : html`<p className="mute">Belum dijalankan.</p>`}
-      </${Section}>
+    <div className="row gap8 wrap" style=${{ marginBottom: 12 }}>
+      <button id="runAll" className="btn primary" disabled=${!!busy} onClick=${runAll}>${busy || 'Tes semua'}</button>
+      <button id="dlTest" className="btn" disabled=${!!busy} onClick=${testDl}>Uji unduhan</button>
+      <span className="small mute">Satu ketukan: self-test + uji langsung. Laporan lengkap tersimpan di akunmu, ringkasannya tersalin.</span>
     </div>
-    <${Section} title="Status fitur"><details><summary className="small">Lihat daftar (${FEATURES.length} fitur)</summary><div className="scroll"><table className="stack"><thead><tr><th>Fitur</th><th>Status</th></tr></thead><tbody>${FEATURES.map(f => html`<tr key=${f[0]}><td>${f[0]}</td><td><${Badge} kind=${/^Implemented/.test(f[1]) ? 'ok' : /Partial/.test(f[1]) ? 'warn' : 'bad'}>${f[1]}</${Badge}></td></tr>`)}</tbody></table></div></details></${Section}>
-    <${Section} title="Uji runtime nyata (v1.1)" sub="Memverifikasi Claude vision, JSON, db, dan unduhan di akun Anda sendiri. Sebelum dijalankan, statusnya NOT VERIFIED."><${RuntimeCheck} rt=${rt} st=${st} res=${rcRes} setRes=${setRcRes} /></${Section}>
-    <${Section} title="Perbandingan kapabilitas versi" sub="Pilih hingga 4 versi. Tiap sel membawa label klaim: VERIFIED / PARTIAL / UNVERIFIED / DEPRECATED."><${Compare} st=${st} /></${Section}>
+    ${rep ? html`<div id="repCard" className=${'alert ' + (anyBad ? 'bad' : old ? 'warn' : 'ok')}>
+      <p className="small"><b>${String(rep.at || '').slice(0, 16).replace('T', ' ')} UTC</b>${old ? ' · dari versi lama, jalankan ulang' : ''}</p>
+      <ul className="rclist">
+        <li>Self-test <b>${rep.selfTest ? rep.selfTest.pass + '/' + rep.selfTest.total : '-'}</b> lulus${rep.selfTest && rep.selfTest.failed.length ? html`<br /><span className="small">GAGAL: ${rep.selfTest.failed.map(x => x.n).join('; ')}</span>` : null}</li>
+        ${allSteps.map(x => { const v = rep.steps[x[0]]; return html`<li key=${x[0]}>${x[2]} <${Badge} kind=${v.status === 'PASS' ? 'ok' : v.status === 'FAIL' ? 'bad' : 'warn'}>${v.status}</${Badge}>${v.status === 'FAIL' ? html`<br /><span className="small">${String(v.detail).slice(0, 200)}</span>` : null}</li>`; })}
+      </ul>
+      <div className="row gap8 wrap"><${Copy} text=${repText(rep, rt)} label="Salin ringkasan" />${saved === true ? html`<span className="small mute">Laporan lengkap tersimpan di akunmu.</span>` : saved === false ? html`<span className="small mute">Laporan lengkap tidak tersimpan (penyimpanan akun tidak aktif).</span>` : null}</div>
+    </div>` : html`<p className="mute">Belum pernah dijalankan.</p>`}
+    <details className="qsec"><summary>Detail teknis</summary>
+      ${tests ? html`<${Section} title="Semua self-test"><ul className="tests">${tests.map((x, i) => html`<li key=${i} className=${x[1] ? 'ok' : 'bad'}>${x[1] ? 'LULUS' : 'GAGAL'} · ${x[0]}${x[2] && ' — ' + x[2]}</li>`)}</ul></${Section}>` : null}
+      <${Section} title="Diagnostik lingkungan"><dl className="kv">${env.map(x => html`<${Fragment} key=${x[0]}><dt>${x[0]}</dt><dd>${x[1]}</dd></${Fragment}>`)}</dl></${Section}>
+      <${Section} title="Status fitur"><details><summary className="small">Daftar fitur (${FEATURES.length})</summary><div className="scroll"><table className="stack"><thead><tr><th>Fitur</th><th>Status</th></tr></thead><tbody>${FEATURES.map(f => html`<tr key=${f[0]}><td>${f[0]}</td><td><${Badge} kind=${/^Implemented/.test(f[1]) ? 'ok' : /Partial/.test(f[1]) ? 'warn' : 'bad'}>${f[1]}</${Badge}></td></tr>`)}</tbody></table></div></details></${Section}>
+      <${Section} title="Perbandingan kapabilitas versi" sub="Pilih hingga 4 versi. Tiap sel membawa label klaim: VERIFIED / PARTIAL / UNVERIFIED / DEPRECATED."><${Compare} st=${st} /></${Section}>
     <${Section} title="Matriks registry model" sub=${'Registry diverifikasi ' + C.REGISTRY_VERIFIED_AT + '. VERIFIED = didukung dokumentasi/penyedia, bukan hasil uji kualitas generasi. UNVERIFIED = sumber tidak menyebutnya; aplikasi tidak memakai sintaksnya. Profil kustom selalu UNVERIFIED.'}>
       <div className="scroll"><table><thead><tr><th>Model / versi</th><th>Durasi</th><th>Aspek</th><th>Prompt maks</th><th>Negatif</th><th>Audio</th><th>Referensi karakter</th><th>Penyedia</th><th>Sumber</th></tr></thead><tbody>
       ${allModels(st).map(m => html`<tr key=${m.id}><td><b>${m.name}</b><br /><span className="small mute">${m.id}</span><br /><${StatusBadge} s=${m.status} />${m.lifecycle === 'preview' ? html`<${StatusBadge} s="preview" />` : null}</td><td className="small">${C.durationText(m)}<br /><span className="mute">${m.durations.note}</span></td><td className="small">${m.aspectRatios.join(', ') || 'tidak disebut'}</td><td className="small">${m.promptMax.chars}${m.promptMax.verified ? '' : ' (asumsi)'}<br /><span className="mute">${m.promptMax.note}</span></td><td className="small"><${StatusBadge} s=${m.negative.support} /><br />${m.negative.note}</td><td className="small"><${StatusBadge} s=${m.audio.support} /><br />${m.audio.note}</td><td className="small">${m.characterRef.strategy}</td><td className="small">${(m.providers || []).map((x, i) => html`<div key=${i}>${x.name} <span className="mute">(${x.kind === 'native' ? 'native' : 'pihak ketiga'})</span>${x.modelId ? html`<br /><code>${x.modelId}</code>` : null}</div>`)}</td><td className="small">${m.sources.filter(s => /^https:\/\//.test(s.url)).map(s => html`<div key=${s.url}><a href=${s.url} target="_blank" rel="noopener noreferrer">${s.title}</a></div>`)}</td></tr>`)}
@@ -1629,9 +1624,9 @@ function Docs({ st, rt }) {
     <${Section} title="Batas keamanan">
       <ul className="small"><li>File, URL, transkrip, dan dokumen referensi diperlakukan sebagai data tak tepercaya; dikirim ke Claude terbungkus dengan instruksi untuk tidak mematuhinya.</li><li>Tidak ada panggilan API eksternal; jaringan keluar diblokir oleh kebijakan Artifact.</li><li>Impor JSON: kunci __proto__/constructor dibuang, ukuran ≤25 MB, field proyek/pengaturan/profil di-whitelist dan dikoersi tipenya.</li><li>Analisis dikirim ke Claude sebagai data terbungkus saat penyesuaian prompt; balasan Claude divalidasi ulang terhadap profil model.</li><li>Tidak meminta atau menyimpan API key/kredensial. URL berkredensial ditolak; URL bertanda tangan ditandai.</li><li>Semua teks dari analisis ditampilkan sebagai teks (React escaping), tidak pernah sebagai HTML.</li><li>Data akun disimpan di jalur privat per pengguna; data lokal hanya di browser ini.</li></ul>
     </${Section}>
+    </details>
   </div>`;
 }
-
 /* ============================== Shell ============================== */
 function Toasts() {
   const [items, setItems] = useState([]);
