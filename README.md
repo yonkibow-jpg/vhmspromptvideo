@@ -1,36 +1,23 @@
-# Cinematic Prompt Engine (versi sendiri)
+# Cinematic Prompt Engine (versi untuk Claude)
 
-Bikin prompt video AI dari **judul/deskripsi** atau dari **video referensi**, untuk beberapa model video (Seedance, Kling, Runway, Wan, Hailuo, Luma). Jalan di HP (Termux), Ubuntu, atau VM. Tanpa dependensi, cukup Node 18+.
+Bikin prompt video AI dari **judul/deskripsi** atau dari **video referensi**, untuk beberapa model video (Seedance, Kling, Runway, Wan, Hailuo, Luma). Ini versi yang jalan **di dalam Claude (claude.ai) sebagai Artifact**, memakai akun Claude kamu sendiri, tanpa API key.
 
-AI yang dipakai: **Qwen (Alibaba Model Studio)** atau penyedia lain yang kompatibel OpenAI. Kamu isi API key sendiri di menu Pengaturan.
+## Cara pasang di akun Claude kamu
+1. Download semua file repo ini (tombol hijau **Code → Download ZIP**, lalu ekstrak).
+2. Buka claude.ai di akunmu, mulai chat baru, lampirkan semua file hasil ekstrak (`index.html`, `app.js`, `core.js`, `registry.js`, dan isi folder `vendor`).
+3. Kirim pesan ini ke Claude:
 
-## Pasang di Termux (Android)
-```
-pkg update
-pkg install nodejs git
-git clone https://github.com/yonkibow-jpg/vhmspromptvideo
-cd vhmspromptvideo
-node server.js
-```
-Buka browser ke `http://127.0.0.1:8787`, lalu **Pengaturan → Penyedia AI**: pilih Qwen, tempel API key, klik **Simpan & pakai ini**, lalu **Tes koneksi**.
+> Tolong buat artifact multi-file dari file-file yang kulampirkan, persis apa adanya tanpa mengubah isi. Namanya "Cinematic Prompt Engine". Aktifkan kemampuan: analisis gambar (sample dengan images), penyimpanan data (db), user, dan unduhan (downloads).
 
-## Pasang di Ubuntu / VM
-```
-sudo apt install nodejs git      # butuh Node 18+ (cek: node -v)
-git clone https://github.com/yonkibow-jpg/vhmspromptvideo
-cd vhmspromptvideo
-node server.js
-```
-Dibuka dari perangkat lain di jaringan yang sama? Wajib pakai token:
-```
-HOST=0.0.0.0 ACCESS_TOKEN=isi-kata-rahasia-panjang node server.js
-```
-lalu buka `http://ALAMAT-VM:8787/?token=isi-kata-rahasia-panjang` satu kali. Tanpa `ACCESS_TOKEN`, server menolak jalan kalau `HOST` bukan localhost.
+4. Buka artifact yang dibuat. Menu: **Buat Prompt**, **Riwayat**, **Pengaturan**.
 
-## Catatan
-- API key disimpan di `data/config.json` (hanya bisa dibaca pemilik file), tidak pernah dikirim ke browser, dan folder `data/` tidak ikut git. Jangan pernah commit key.
-- Proyek disimpan di `data/db`. Backup = salin folder `data`.
-- Kalau penyedia utama kena limit, aplikasi otomatis coba penyedia lain yang sudah punya key.
-- **Belum terbukti** dengan Qwen asli: apakah model membaca gambar dan membalas JSON yang rapi, alamat server, dan batas gambar. Tes otomatis memakai penyedia tiruan. Kalau error, laporkan pesan errornya (jangan sertakan key).
-- Pemakaian AI ditagih ke akun penyedia kamu sendiri.
-- Hasil prompt belum diuji ke generator video sungguhan.
+## Cara pakai singkat
+- Halaman **Buat Prompt** mulai dari kotak teks: tulis judul/ide, pilih lama, dialog, gaya, rasio, model, lalu **Buat Prompt**.
+- Mau dari video? Klik tombol kecil **Dari video** di atas kotak teks.
+- Tab **Benerin adegan** dan **Karakter** (ganti pemeran pakai foto) ada di sisi hasil.
+
+## Catatan jujur
+- Versi ini memakai kuota akun Claude pemakainya. Claude membatasi jumlah gambar per panggilan (mis. 4), jadi video panjang dianalisis dari beberapa cuplikan saja.
+- Langkah "pasang di akun Claude" di atas **belum dicoba orang lain**. Kemampuan artifact tergantung akun dan aplikasi Claude yang dipakai.
+- Hasil prompt belum diuji ke generator video sungguhan. Semua tes otomatis memakai Claude tiruan.
+- Mau pakai Qwen/penyedia lain di Termux atau VM? Itu versi berbeda, ada di folder `selfhost` pada riwayat repo ini sebelumnya (commit 1111bb5) dan bisa dipisah jadi repo sendiri.
