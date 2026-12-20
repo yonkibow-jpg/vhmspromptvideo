@@ -450,6 +450,7 @@ function QuickFlow({ st, dispatch, go, rt, sessions, setSession }) {
               ${ses.url ? html`<video className="vprev" src=${ses.url} controls muted playsInline></video>` : frames ? html`<img className="vprev" src=${ses.frames[0].url} alt="Cuplikan video" />` : null}
               <div className="vinfo"><span className="ell"><b>${p.name}</b> <span className="mute">${[src.duration != null ? Math.round(src.duration) + ' dtk' : null, src.aspect].filter(Boolean).join(' · ')}</span></span><button className="linkbtn mute" onClick=${() => dispatch({ type: 'setActive', id: null })}>Ganti</button></div>
               ${frames ? html`<div className="vstrip">${ses.frames.map(f => html`<img key=${f.id} src=${f.url} alt=${'Cuplikan ' + f.id} />`)}</div>` : null}
+              <details className="dlgbox"><summary className="small">Ada dialog atau subtitle? Tempel di sini (opsional)</summary><textarea id="dlgInput" rows="3" value=${p.transcript || ''} disabled=${!!busy} onInput=${e => upd({ transcript: e.target.value })} placeholder="Contoh: 00:03 Budi: Waduh, sepi banget"></textarea><p className="mute small">Aplikasi tidak bisa dengar suara, jadi dialog diambil dari sini atau dari teks subtitle di video.</p></details>
             </div>
             <p className="hint">${nShots != null ? nShots + ' adegan ketemu' : ''}${frames ? ' · ' + AIN + ' akan lihat ' + frames + ' gambar' : ''}</p>
             ${p.detect && p.detect.framePlan && p.detect.framePlan.noFrameShots && p.detect.framePlan.noFrameShots.length ? html`<p className="hint note">${p.detect.framePlan.noFrameShots.length} adegan nggak kebagian gambar (maks ${p.detect.framePlan.quota}). Potong video biar lebih akurat.</p>` : null}
@@ -707,9 +708,6 @@ function Dashboard({ st, dispatch, go, rt, sessions }) {
     ['Analisis visual oleh ' + AIN + '', rt.sample ? (rt.limits && rt.limits.images ? 'Aktif · maks ' + rt.limits.images.maxCount + ' gambar/panggilan' : 'Teks saja') : 'Tidak tersedia di tampilan ini', !!(rt.sample && rt.limits && rt.limits.images)],
     ['Penyimpanan', rt.storage === 'db' ? 'Akun ' + AIN + ' (privat)' : rt.storage === 'local' ? 'Browser ini saja' : 'Memori sesi', rt.storage !== 'memory'],
     ['Unduh file ekspor', rt.downloads ? 'Aktif' : 'Fallback salin', !!rt.downloads],
-    ['Ambil video dari URL', 'Butuh integrasi eksternal', false],
-    ['Transkripsi ucapan otomatis', 'Butuh integrasi eksternal', false],
-    ['Kirim prompt ke API model video', 'Butuh integrasi eksternal', false]
   ];
   return html`<div className="page">
     <section className="hero">
@@ -1491,20 +1489,19 @@ const FEATURES = [
   ['Ekstraksi keyframe bertanda waktu', 'Implemented'], ['Aturan bukti: gerakan kamera butuh ≥2 frame per shot (v1.1)', 'Implemented'],
   ['Label asal data: terukur / observasi AI / inferensi AI / input pengguna (v1.1)', 'Implemented'],
   ['Analisis visual (scene, karakter, gerak, kamera, visual) oleh Claude', 'Implemented — NOT VERIFIED di akun nyata; butuh izin Claude & kuota', 'vision'], ['Analisis audio: loudness, hening, onset', 'Implemented'],
-  ['Transkripsi ucapan / identifikasi speaker dari suara', 'Requires external integration'], ['Ambil & tonton video dari URL', 'Requires external integration (CSP Artifact memblokir)'],
-  ['Validasi URL & deteksi platform', 'Implemented'], ['Model registry: 7 family, 15 versi, penyedia native vs pihak ketiga, label klaim per kapabilitas (v1.1)', 'Implemented'],
+    ['Validasi URL & deteksi platform', 'Implemented'], ['Model registry: 7 family, 15 versi, penyedia native vs pihak ketiga, label klaim per kapabilitas (v1.1)', 'Implemented'],
   ['Perbandingan kapabilitas antar versi (v1.1)', 'Implemented'], ['Profil model kustom + impor profil JSON (v1.1)', 'Implemented'],
   ['6 mode generasi × semua versi registry', 'Implemented'], ['Validasi output sebelum ditampilkan (panjang, sintaks, durasi, rasio, negative, audio) (v1.1)', 'Implemented'],
   ['Generator rule-based offline', 'Implemented'], ['Generator Claude-refined + penegakan profil setelah balasan (v1.1)', 'Implemented — NOT VERIFIED di akun nyata', 'json'],
   ['Prompt Optimizer (lokal & Claude) + penjelasan perubahan', 'Implemented'], ['Rubrik QA eksplisit', 'Implemented (heuristik)'],
-  ['Character database lintas proyek + thumbnail referensi', 'Implemented'], ['Konsistensi identitas sempurna', 'Not supported (tidak bisa dijamin)'],
+  ['Character database lintas proyek + thumbnail referensi', 'Implemented'], 
   ['Proyek: buat, ganti nama, duplikat, hapus (konfirmasi)', 'Implemented'], ['Penyimpanan per pengguna', 'Implemented — akun Claude bila tersedia (NOT VERIFIED nyata), jika tidak localStorage', 'db'],
   ['Migrasi v1.0 → v1.1 dengan backup (v1.1)', 'Implemented'], ['Uji runtime nyata di dalam app (v1.1)', 'Implemented — hasil bergantung akun Anda', 'storage'], ['Budget karakter + segmentasi Mode C, semua shot dipertahankan (v1.2)', 'Implemented'], ['Pemisahan metadata analisis dari prompt generasi (v1.2)', 'Implemented'], ['Shot panjang dipecah sesuai durasi maks profil model (v1.2)', 'Implemented'], ['Alokasi keyframe sesuai kuota, durasi & gerak (v1.2)', 'Implemented'], ['Status validasi di ekspor Markdown/JSON (v1.2)', 'Implemented'], ['Deteksi cut adaptif untuk potongan di lokasi/warna yang sama (v1.2.1)', 'Implemented — heuristik, cek manual di Scene & Shot'],  ['Buat Prompt satu halaman: dari judul/deskripsi atau dari video, satu model per proyek (v1.4–v1.7)', 'Implemented — dites dengan AI tiruan'],
   ['Ekspor Markdown/JSON, impor JSON tervalidasi', 'Implemented'], ['Frame video tersimpan antar sesi', 'Partially implemented — hanya analisis & data terukur yang disimpan'],
   ['Buat prompt dari judul/deskripsi: cerita rekaan AI + waktu dipaksa pas durasi (v1.7)', 'Implemented — NOT VERIFIED di akun nyata (kualitas cerita belum teruji)', 'story'], ['Dialog tertulis di baris adegannya; Poles memperkaya dialog (v1.4.4–v1.4.6)', 'Implemented — Poles NOT VERIFIED di akun nyata'], ['Ganti pemeran pakai foto referensi + pilihan baju (v1.5)', 'Implemented — NOT VERIFIED di akun nyata'], ['Cadangan otomatis sebelum hapus + Pulihkan proyek (v1.5.2–v1.5.3)', 'Implemented'],
-  ['Kirim prompt langsung ke API video', 'Requires external integration (kontrak tersedia, tidak aktif)'], ['Antarmuka bahasa Inggris', 'Not supported (UI Bahasa Indonesia)']
-];
+  ];
 /* Real runtime check: runs only on click, against the user's actual Claude runtime. */
+const gapRank = f => /^Requires|^Not supported/.test(f[1]) ? 2 : /NOT VERIFIED|Partial/.test(f[1]) ? 1 : 0;
 const RC_KEY = 'cpe.runtimecheck';
 const APP_VER = '1.8';
 const APP_VERSION_NOTE = rc => (rc && rc.v === APP_VER ? APP_VER : null);
@@ -1605,15 +1602,12 @@ function Docs({ st, rt }) {
     <details className="qsec"><summary>Detail teknis</summary>
       ${tests ? html`<${Section} title="Semua self-test"><ul className="tests">${tests.map((x, i) => html`<li key=${i} className=${x[1] ? 'ok' : 'bad'}>${x[1] ? 'LULUS' : 'GAGAL'} · ${x[0]}${x[2] && ' — ' + x[2]}</li>`)}</ul></${Section}>` : null}
       <${Section} title="Diagnostik lingkungan"><dl className="kv">${env.map(x => html`<${Fragment} key=${x[0]}><dt>${x[0]}</dt><dd>${x[1]}</dd></${Fragment}>`)}</dl></${Section}>
-      <${Section} title="Status fitur"><details><summary className="small">Daftar fitur (${FEATURES.length})</summary><div className="scroll"><table className="stack"><thead><tr><th>Fitur</th><th>Status</th></tr></thead><tbody>${FEATURES.map(f => { const live = f[2] && rep && rep.v === APP_VER && rep.steps && rep.steps[f[2]] && rep.steps[f[2]].status === 'PASS'; const txt = live ? 'Terverifikasi di akunmu (' + String(rep.at || '').slice(0, 10) + ')' : f[1]; return html`<tr key=${f[0]}><td>${f[0]}</td><td><${Badge} kind=${live || /^Implemented/.test(f[1]) && !/NOT VERIFIED/.test(f[1]) ? 'ok' : /Partial|NOT VERIFIED/.test(f[1]) ? 'warn' : 'bad'}>${txt}</${Badge}></td></tr>`; })}</tbody></table></div></details></${Section}>
+      <${Section} title="Status fitur"><details><summary className="small">Daftar fitur (${FEATURES.length}) — yang jalan di atas, yang belum bisa di bawah</summary><div className="scroll"><table className="stack"><thead><tr><th>Fitur</th><th>Status</th></tr></thead><tbody>${FEATURES.slice().sort((x, y) => gapRank(x) - gapRank(y)).map(f => { const live = f[2] && rep && rep.v === APP_VER && rep.steps && rep.steps[f[2]] && rep.steps[f[2]].status === 'PASS'; const txt = live ? 'Terverifikasi di akunmu (' + String(rep.at || '').slice(0, 10) + ')' : f[1]; return html`<tr key=${f[0]}><td>${f[0]}</td><td><${Badge} kind=${live || /^Implemented/.test(f[1]) && !/NOT VERIFIED/.test(f[1]) ? 'ok' : /Partial|NOT VERIFIED/.test(f[1]) ? 'warn' : 'bad'}>${txt}</${Badge}></td></tr>`; })}</tbody></table></div></details></${Section}>
       <${Section} title="Perbandingan kapabilitas versi" sub="Pilih hingga 4 versi. Tiap sel membawa label klaim: VERIFIED / PARTIAL / UNVERIFIED / DEPRECATED."><${Compare} st=${st} /></${Section}>
     <${Section} title="Matriks registry model" sub=${'Registry diverifikasi ' + C.REGISTRY_VERIFIED_AT + '. VERIFIED = didukung dokumentasi/penyedia, bukan hasil uji kualitas generasi. UNVERIFIED = sumber tidak menyebutnya; aplikasi tidak memakai sintaksnya. Profil kustom selalu UNVERIFIED.'}>
       <div className="scroll"><table><thead><tr><th>Model / versi</th><th>Durasi</th><th>Aspek</th><th>Prompt maks</th><th>Negatif</th><th>Audio</th><th>Referensi karakter</th><th>Penyedia</th><th>Sumber</th></tr></thead><tbody>
       ${allModels(st).map(m => html`<tr key=${m.id}><td><b>${m.name}</b><br /><span className="small mute">${m.id}</span><br /><${StatusBadge} s=${m.status} />${m.lifecycle === 'preview' ? html`<${StatusBadge} s="preview" />` : null}</td><td className="small">${C.durationText(m)}<br /><span className="mute">${m.durations.note}</span></td><td className="small">${m.aspectRatios.join(', ') || 'tidak disebut'}</td><td className="small">${m.promptMax.chars}${m.promptMax.verified ? '' : ' (asumsi)'}<br /><span className="mute">${m.promptMax.note}</span></td><td className="small"><${StatusBadge} s=${m.negative.support} /><br />${m.negative.note}</td><td className="small"><${StatusBadge} s=${m.audio.support} /><br />${m.audio.note}</td><td className="small">${m.characterRef.strategy}</td><td className="small">${(m.providers || []).map((x, i) => html`<div key=${i}>${x.name} <span className="mute">(${x.kind === 'native' ? 'native' : 'pihak ketiga'})</span>${x.modelId ? html`<br /><code>${x.modelId}</code>` : null}</div>`)}</td><td className="small">${m.sources.filter(s => /^https:\/\//.test(s.url)).map(s => html`<div key=${s.url}><a href=${s.url} target="_blank" rel="noopener noreferrer">${s.title}</a></div>`)}</td></tr>`)}
       </tbody></table></div>
-    </${Section}>
-    <${Section} title="Kontrak integrasi (tidak aktif)" sub="Spesifikasi untuk backend milik Anda. Tidak ada layanan berbayar yang diaktifkan; kredensial wajib di backend, bukan di browser.">
-      <div className="scroll"><table><thead><tr><th>Integrasi</th><th>Status</th><th>Alasan</th><th>Kontrak</th><th>Prasyarat</th></tr></thead><tbody>${C.INTEGRATIONS.map(i => html`<tr key=${i.id}><td><b>${i.name}</b></td><td><${Badge} kind="bad">${i.status}</${Badge}></td><td className="small">${i.why}</td><td className="small"><code>${i.contract}</code></td><td className="small">${i.requires.join('; ')}</td></tr>`)}</tbody></table></div>
     </${Section}>
     <${Section} title="Rubrik QA"><table><tbody>${C.RUBRIC.map(r => html`<tr key=${r.id}><td><b>${r.label}</b></td><td className="small">${r.how}</td></tr>`)}</tbody></table><p className="small mute">Skor = jumlah poin kriteria yang relevan. Mengukur kelengkapan dan kepatuhan teks terhadap analisis & profil model, bukan kualitas video yang akan dihasilkan.</p></${Section}>
     <${Section} title="Panduan singkat">
