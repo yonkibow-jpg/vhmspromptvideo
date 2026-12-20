@@ -1554,7 +1554,7 @@ function Compare({ st }) {
     ${c.rows.map(r => html`<tr key=${r.key}><td><b>${r.label}</b></td>${r.cells.map((x, i) => html`<td key=${i} className="small">${String(x.value)}${x.claim && r.key !== 'status' ? html` <${StatusBadge} s=${x.claim} />` : r.key === 'status' ? html` <${StatusBadge} s=${x.claim} />` : null}${x.note ? html`<br /><span className="mute">${x.note}</span>` : null}</td>`)}</tr>`)}
     </tbody></table></div>` : html`<p className="mute">Pilih 1–4 versi.</p>`}</div>`;
 }
-const RC_STEPS = [['runtime', 'env', 'Runtime'], ['storage', 'storage', 'Penyimpanan'], ['json', 'json', 'Balasan JSON'], ['vision', 'vision', 'Baca gambar'], ['db', 'db', 'Simpan data akun'], ['story', 'story', 'Cerita dari teks (1 panggilan AI)']];
+const RC_STEPS = [['runtime', 'env', 'Runtime'], ['storage', 'storage', 'Penyimpanan'], ['json', 'json', 'Balasan JSON'], ['vision', 'vision', 'Baca gambar'], ['db', 'db', 'Simpan data akun'], ['story', 'story', 'Cerita dari teks (1 panggilan AI)'], ['download', 'download', 'Unduhan file']];
 function loadRep() { try { return JSON.parse(localStorage.getItem(RC_KEY) || 'null'); } catch (e) { return null; } }
 function repText(r, rt) {
   const st0 = r.selfTest || { pass: 0, total: 0, failed: [] }, bad = RC_STEPS.filter(x => r.steps && r.steps[x[0]] && r.steps[x[0]].status === 'FAIL');
@@ -1585,15 +1585,13 @@ function Docs({ st, rt }) {
     setSaved(ok); setBusy(null);
     if (!(await copyText(repText(r, rt)))) toast('Ringkasan nggak bisa disalin otomatis. Pakai tombol Salin di bawah.', 'warn');
   }
-  async function testDl() { setBusy('Uji unduhan…'); const x = await rcRun('download', rt, st); persist({ ...(rep || { v: APP_VER, at: new Date().toISOString(), selfTest: { pass: 0, total: 0, failed: [] } }), steps: { ...((rep && rep.steps) || {}), download: { ...x, at: new Date().toISOString() } } }); setBusy(null); }
   const old = rep && rep.v !== APP_VER;
-  const allSteps = rep ? RC_STEPS.concat([['download', 'download', 'Unduhan file']]).filter(x => rep.steps && rep.steps[x[0]]) : [];
+  const allSteps = rep ? RC_STEPS.filter(x => rep.steps && rep.steps[x[0]]) : [];
   const anyBad = rep && ((rep.selfTest && rep.selfTest.failed.length) || allSteps.some(x => rep.steps[x[0]].status === 'FAIL'));
   return html`<div className="page">
     <div className="pagehead"><div><p className="kicker">Status nyata</p><h1>Cek sistem</h1></div></div>
     <div className="row gap8 wrap" style=${{ marginBottom: 12 }}>
       <button id="runAll" className="btn primary" disabled=${!!busy} onClick=${runAll}>${busy || 'Tes semua'}</button>
-      <button id="dlTest" className="btn" disabled=${!!busy} onClick=${testDl}>Uji unduhan</button>
       <span className="small mute">Satu ketukan: self-test + uji langsung. Laporan lengkap tersimpan di akunmu, ringkasannya tersalin.</span>
     </div>
     ${rep ? html`<div id="repCard" className=${'alert ' + (anyBad ? 'bad' : old ? 'warn' : 'ok')}>
